@@ -389,10 +389,15 @@
         .eq('id', userId)
         .single();
 
-      if (error || !user || user.stato.toUpperCase() !== 'ATTIVO') {
-        showMessage('loginMessage', 'ID o PIN non corretti, oppure utente non attivo.', true);
-        return;
-      }
+      if (error) {
+  showMessage('loginMessage', 'Errore DB: ' + error.message, true);
+  return;
+}
+if (!user) {
+  showMessage('loginMessage', 'Utente non trovato nella tabella.', true);
+  return;
+}
+
 
       const calculatedHash = await hashPinBrowser(pin, user.salt);
       if (calculatedHash !== user.pin_hash) {
