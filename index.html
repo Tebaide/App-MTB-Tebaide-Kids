@@ -838,7 +838,8 @@ if (!user) {
         el.dataset.nominativo = (b.nome + ' ' + b.cognome).toLowerCase();
         const t = doc.createElement('div');
         t.className = 'tessera';
-        t.innerHTML = '<div class="intestazione">MTB TEBAIDE KIDS</div><div class="spazio-logo"><img src="https://github.io"></div><div class="nome">' + b.nome + ' ' + b.cognome + '</div><div class="qr" id="qr-' + i + '"></div><div class="dicitura">TESSERA PERSONALE</div>';
+      t.innerHTML = '<div class="intestazione">MTB TEBAIDE KIDS</div><div class="spazio-logo"><img src="logo.mtb.tebaide.kids.png"></div><div class="nome">' + b.nome + ' ' + b.cognome + '</div><div class="qr" id="qr-' + i + '"></div><div class="dicitura">TESSERA PERSONALE</div>';
+
         el.appendChild(t);
         griglia.appendChild(el);
         new finestra.QRCode(doc.getElementById('qr-' + i), { text: b.qr_code, width: 180, height: 180 });
