@@ -360,6 +360,535 @@ const SUPABASE_KEY = 'sb_publishable_MFKIfSwF6rMdyGH0p-MDvQ_nbz97W_L';
     return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
   }
 
-  function generateUuid() {
+    function generateUuid() {
+    return crypto.randomUUID ? crypto.randomUUID() :
+      'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+        const r = Math.random() * 16 | 0;
+        return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+      });
+  }
+
+  async function login() {
+    const userId = document.getElementById('userId').value.trim().toUpperCase();
+    const pin = document.getElementById('pin').value.trim();
+
+    if (!userId || !pin) {
+      showMessage('loginMessage', 'Inserisci ID e PIN.', true);
+      return;
+    }
+
+    showMessage('loginMessage', 'Accesso in corso...');
+
+    try {
+      const { data: user, error } = await db
+        .from('responsabili')
+        .select('*')
+        .eq('id', userId)
+        .single();
+
+      if (error || !user || user.stato.toUpperCase() !== 'ATTIVO') {
+        showMessage('loginMessage', 'ID o PIN non corretti, oppure utente non attivo.', true);
+        return;
+      }
+
+      const calculatedHash = await hashPinBrowser(pin, user.salt);
+      if (calculatedHash !== user.pin_hash) {
+        showMessage('loginMessage', 'ID o PIN non corretti.', true);
+        return;
+      }
+
+      currentUser = user;
+      document.getElementById('welcomeUser').textContent =
+        'Accesso effettuato: ' + user.nome + ' ' + user.cognome + ' (' + user.id + ')';
+      document.getElementById('loginSection').classList.add('hidden');
+      document.getElementById('appSection').classList.remove('hidden');
+      document.getElementById('pin').value = '';
+      showMessage('loginMessage', '');
+    } catch (err) {
+      showMessage('loginMessage', 'Errore di connessione al database.', true);
+    }
+  }
+
+  function logout() {
+    currentUser = null;
+    currentCode = '';
+    if (scanner) { scanner.clear().catch(function(){}); scanner = null; }
+    document.getElementById('appSection').classList.add('hidden');
+    document.getElementById('loginSection').classList.remove('hidden');
+    document.getElementById('entryButton').classList.add('hidden');
+    document.getElementById('qrCode').value = '';
+    showMessage('childMessage', '');
+  }
+
+  async function findChildByCode(code) {
+    const cleanCode = code.trim().toUpperCase();
+    const { data, error } = await db
+      .from('iscritti')
+      .select('*')
+      .or('id.eq.' + cleanCode + ',qr_code.eq.' + cleanCode)
+      .maybeSingle();
+
+    if (error) throw new Error('Errore database.');
+    if (!data) throw new Error('Tessera non trovata.');
+    return data;
+  }
+
+  async function getActiveSubscription(childId) {
+    const { data: subs, error } = await db
+      .from('abbonamenti')
+      .select('*')
+      .eq('child_id', childId)
+      .order('data_acquisto', { ascending: true });
+
+    if (error) throw new Error('Errore lettura abbonamenti.');
+    if (!subs || subs.length === 0) return null;
+
+    let totalRemaining = 0;
+    let firstActive = null;
+
+    for (const sub of subs) {
+      const { count } = await db
+        .from('presenze')
+        .select('*', { count: 'exact', head: true })
+        .eq('child_id', childId)
+        .eq('abbonamento_id', sub.id)
+        .eq('stato', 'REGISTRATO');
+
+      const used = count || 0;
+      const purchased = Number(sub.acquistati) || 10;
+      const remaining = Math.max(0, purchased - used);
+      const newStatus = remaining > 0 ? 'ATTIVO' : 'ESAURITO';
+
+      if (sub.utilizzati !== used || sub.residui !== remaining || sub.stato !== newStatus) {
+        await db.from('abbonamenti')
+          .update({ utilizzati: used, residui: remaining, stato: newStatus })
+          .eq('id', sub.id);
+      }
+
+      totalRemaining += remaining;
+      if (remaining > 0 && !firstActive) {
+        firstActive = Object.assign({}, sub, { utilizzati: used, residui: remaining });
+      }
+    }
+
+    if (!firstActive) return null;
+    return { activeSub: firstActive, totalRemaining: totalRemaining };
+  }
+
+  async function verifyChild() {
+    if (!currentUser) return;
+    const code = document.getElementById('qrCode').value.trim();
+    if (!code) { showMessage('childMessage', 'Inserisci un codice tessera.', true); return; }
+
+    currentCode = code;
+    document.getElementById('entryButton').classList.add('hidden');
+    showMessage('childMessage', 'Verifica in corso...');
+
+    try {
+      const child = await findChildByCode(code);
+      if (child.stato.toUpperCase() !== 'ATTIVO') {
+        showMessage('childMessage', 'Iscrizione non attiva.', true);
+        return;
+      }
+      const subInfo = await getActiveSubscription(child.id);
+      if (!subInfo) {
+        showMessage('childMessage', 'Bambino: ' + child.nome + ' ' + child.cognome + '\nAbbonamento esaurito. Effettua una ricarica.', true);
+        return;
+      }
+      showMessage('childMessage', 'Bambino: ' + child.nome + ' ' + child.cognome + '\nIngressi residui: ' + subInfo.totalRemaining);
+      if (subInfo.totalRemaining > 0) document.getElementById('entryButton').classList.remove('hidden');
+    } catch (err) {
+      showMessage('childMessage', err.message, true);
+    }
+  }
+
+  async function registerEntry() {
+    if (!currentUser || !currentCode) return;
+    const btn = document.getElementById('entryButton');
+    btn.disabled = true;
+
+    try {
+      const child = await findChildByCode(currentCode);
+      if (child.stato.toUpperCase() !== 'ATTIVO') throw new Error('Iscrizione non attiva.');
+      if (lastEntryTimestamps[child.id] && (Date.now() - lastEntryTimestamps[child.id]) < 90000) {
+        throw new Error('Ingresso già registrato da poco. Attendi 90 secondi.');
+      }
+      const subInfo = await getActiveSubscription(child.id);
+      if (!subInfo) throw new Error('Ingressi esauriti. Effettua una ricarica.');
+
+      const { error } = await db.from('presenze').insert([{
+        child_id: child.id, nome: child.nome, cognome: child.cognome,
+        operatore_id: currentUser.id, abbonamento_id: subInfo.activeSub.id, stato: 'REGISTRATO'
+      }]);
+      if (error) throw new Error('Errore durante il salvataggio della presenza.');
+
+      lastEntryTimestamps[child.id] = Date.now();
+      const updatedSub = await getActiveSubscription(child.id);
+      const remaining = updatedSub ? updatedSub.totalRemaining : 0;
+      showMessage('childMessage', 'Ingresso registrato correttamente.\nIngressi residui: ' + remaining);
+      btn.classList.add('hidden');
+    } catch (err) {
+      showMessage('childMessage', err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  async function createChild() {
+    if (!currentUser) return;
+    const name = document.getElementById('childName').value.trim();
+    const surname = document.getElementById('childSurname').value.trim();
+    const birthDate = document.getElementById('birthDate').value;
+    const phone = document.getElementById('parentPhone').value.trim();
+
+    if (!name || !surname) { showMessage('newChildMessage', 'Inserisci nome e cognome.', true); return; }
+    showMessage('newChildMessage', 'Registrazione in corso...');
+
+    try {
+      const { data: existing } = await db.from('iscritti').select('id');
+      let maxNumber = 0;
+      (existing || []).forEach(function(r) {
+        const match = String(r.id).match(/^MTBK-(\d+)$/);
+        if (match) maxNumber = Math.max(maxNumber, Number(match[1]));
+      });
+
+      const childId = 'MTBK-' + String(maxNumber + 1).padStart(4, '0');
+      const qrCode = generateUuid().replace(/-/g, '').toUpperCase();
+
+      const { error: errChild } = await db.from('iscritti').insert([{
+        id: childId, nome: name, cognome: surname, data_nascita: birthDate || '',
+        telefono: phone, qr_code: qrCode, stato: 'ATTIVO'
+      }]);
+      if (errChild) throw new Error('Errore nella creazione iscritto.');
+
+      const subId = 'ABB-' + generateUuid().replace(/-/g, '').substring(0, 12).toUpperCase();
+      await db.from('abbonamenti').insert([{
+        id: subId, child_id: childId, nome: name, cognome: surname,
+        acquistati: 10, utilizzati: 0, residui: 10, stato: 'ATTIVO'
+      }]);
+
+      showMessage('newChildMessage', 'Iscritto registrato!\nID bambino: ' + childId + '\nCodice QR: ' + qrCode);
+      document.getElementById('childName').value = '';
+      document.getElementById('childSurname').value = '';
+      document.getElementById('birthDate').value = '';
+      document.getElementById('parentPhone').value = '';
+    } catch (err) {
+      showMessage('newChildMessage', err.message, true);
+    }
+  }
+
+  async function caricaIscritti() {
+    if (!currentUser) return;
+    showMessage('childrenMessage', 'Caricamento iscritti...');
+    try {
+      const { data: children, error } = await db.from('iscritti').select('*').order('nome', { ascending: true });
+      if (error) throw new Error('Errore nel caricamento.');
+      const container = document.getElementById('childrenList');
+      container.innerHTML = '';
+      if (!children || children.length === 0) { container.textContent = 'Nessun iscritto presente.'; showMessage('childrenMessage', ''); return; }
+
+      const ricerca = document.getElementById('searchChild').value.trim().toLowerCase();
+      const filtrati = children.filter(function(c) { return (c.nome + ' ' + c.cognome).toLowerCase().includes(ricerca); });
+      if (filtrati.length === 0) { container.textContent = 'Nessun iscritto trovato.'; showMessage('childrenMessage', ''); return; }
+
+      filtrati.forEach(function(child) {
+        const card = document.createElement('div');
+        card.style.cssText = 'padding:12px; margin-top:10px; border:1px solid #ddd; border-radius:8px;';
+        const info = document.createElement('p');
+        info.textContent = child.id + ' - ' + child.nome + ' ' + child.cognome + ' | ' + child.stato;
+        card.appendChild(info);
+
+        const button = document.createElement('button');
+        if (child.stato.toUpperCase() === 'ATTIVO') {
+          button.textContent = 'DISATTIVA ISCRIZIONE';
+          button.onclick = function() { cambiaStatoIscritto(child.id, 'INATTIVO'); };
+        } else {
+          button.textContent = 'RIATTIVA ISCRIZIONE';
+          button.onclick = function() { cambiaStatoIscritto(child.id, 'ATTIVO'); };
+        }
+        card.appendChild(button);
+        container.appendChild(card);
+      });
+      showMessage('childrenMessage', 'Elenco aggiornato.');
+    } catch (err) {
+      showMessage('childrenMessage', err.message, true);
+    }
+  }
+
+  async function cambiaStatoIscritto(id, stato) {
+    const azione = stato === 'INATTIVO' ? 'disattivare' : 'riattivare';
+    if (!confirm('Vuoi davvero ' + azione + ' questa iscrizione?')) return;
+    showMessage('childrenMessage', 'Aggiornamento in corso...');
+    const { error } = await db.from('iscritti').update({ stato: stato }).eq('id', id);
+    if (error) showMessage('childrenMessage', 'Errore durante l’aggiornamento.', true);
+    else { showMessage('childrenMessage', stato === 'ATTIVO' ? 'Iscrizione riattivata.' : 'Iscrizione disattivata.'); caricaIscritti(); }
+  }
+
+  async function cercaBambiniScheda() {
+    if (!currentUser) return;
+    const ricerca = document.getElementById('profileSearch').value.trim().toLowerCase();
+    const risultati = document.getElementById('profileSearchResults');
+    const dettagli = document.getElementById('profileDetails');
+    risultati.innerHTML = '';
+    dettagli.innerHTML = '';
+    showMessage('profileMessage', 'Ricerca iscritti...');
+
+    const { data: children, error } = await db.from('iscritti').select('*').order('nome');
+    if (error) { showMessage('profileMessage', 'Errore nella ricerca.', true); return; }
+    const filtrati = (children || []).filter(function(c) { return (c.nome + ' ' + c.cognome).toLowerCase().includes(ricerca); });
+    if (filtrati.length === 0) { risultati.textContent = 'Nessun bambino trovato.'; showMessage('profileMessage', ''); return; }
+
+    filtrati.forEach(function(child) {
+      const button = document.createElement('button');
+      button.textContent = child.nome + ' ' + child.cognome + ' (' + child.id + ')';
+      button.onclick = function() { caricaSchedaBambino(child.id); };
+      risultati.appendChild(button);
+    });
+    showMessage('profileMessage', 'Seleziona un bambino.');
+  }
+
+  async function caricaSchedaBambino(childId) {
+    showMessage('profileMessage', 'Caricamento scheda bambino...');
+    const dettagli = document.getElementById('profileDetails');
+    dettagli.innerHTML = '';
+    try {
+      await getActiveSubscription(childId);
+      const { data: b } = await db.from('iscritti').select('*').eq('id', childId).single();
+      const { data: abb } = await db.from('abbonamenti').select('*').eq('child_id', childId).order('data_acquisto');
+      const { data: pres } = await db.from('presenze').select('*').eq('child_id', childId).eq('stato', 'REGISTRATO').order('data_ora', { ascending: false });
+
+      const tot = (abb || []).reduce(function(acc, a) { return acc + (Number(a.residui) || 0); }, 0);
+      let nascitaFmt = b.data_nascita || 'Non indicata';
+      if (b.data_nascita && b.data_nascita.includes('-')) {
+        const p = b.data_nascita.split('-');
+        nascitaFmt = p[2] + '/' + p[1] + '/' + p[0];
+      }
+
+      let html = '<h3>' + b.nome + ' ' + b.cognome + '</h3>' +
+        '<p><strong>ID:</strong> ' + b.id + '</p>' +
+        '<p><strong>Codice QR:</strong> ' + b.qr_code + '</p>' +
+        '<p><strong>Data di nascita:</strong> ' + nascitaFmt + '</p>' +
+        '<p><strong>Telefono genitore:</strong> ' + (b.telefono || 'Non indicato') + '</p>' +
+        '<p><strong>Stato iscrizione:</strong> ' + b.stato + '</p>' +
+        '<p><strong>Ingressi residui totali:</strong> ' + tot + '</p><h4>ABBONAMENTI</h4>';
+
+      if (!abb || abb.length === 0) html += '<p>Nessun abbonamento presente.</p>';
+      else abb.forEach(function(a) {
+        const d = new Date(a.data_acquisto).toLocaleDateString('it-IT');
+        html += '<p>' + d + ' | Acquistati: ' + a.acquistati + ' | Utilizzati: ' + a.utilizzati + ' | Residui: ' + a.residui + ' | ' + a.stato + '</p>';
+      });
+
+      html += '<h4>STORICO PRESENZE</h4>';
+      if (!pres || pres.length === 0) html += '<p>Nessuna presenza registrata.</p>';
+      else pres.forEach(function(p) {
+        const dt = new Date(p.data_ora);
+        const d = dt.toLocaleDateString('it-IT');
+        const o = dt.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+        html += '<p>' + d + ' - ' + o + ' | Responsabile: ' + p.operatore_id + '</p>';
+      });
+
+      dettagli.innerHTML = html;
+      showMessage('profileMessage', 'Scheda caricata correttamente.');
+    } catch (err) {
+      showMessage('profileMessage', 'Errore nel caricamento scheda.', true);
+    }
+  }
+
+  async function rechargeChild() {
+    if (!currentUser) return;
+    const code = document.getElementById('rechargeCode').value.trim();
+    if (!code) { showMessage('rechargeMessage', 'Inserisci il codice della tessera o ID.', true); return; }
+    showMessage('rechargeMessage', 'Ricarica in corso...');
+
+    try {
+      const child = await findChildByCode(code);
+      const subId = 'ABB-' + generateUuid().replace(/-/g, '').substring(0, 12).toUpperCase();
+      const { error } = await db.from('abbonamenti').insert([{
+        id: subId, child_id: child.id, nome: child.nome, cognome: child.cognome,
+        acquistati: 10, utilizzati: 0, residui: 10, stato: 'ATTIVO'
+      }]);
+      if (error) throw new Error('Errore durante la ricarica.');
+
+      const updated = await getActiveSubscription(child.id);
+      showMessage('rechargeMessage', 'Ricarica di 10 ingressi effettuata per ' + child.nome + ' ' + child.cognome + '!\nTotale ingressi residui: ' + updated.totalRemaining);
+      document.getElementById('rechargeCode').value = '';
+    } catch (err) {
+      showMessage('rechargeMessage', err.message, true);
+    }
+  }
+
+  async function addOperator() {
+    if (!currentUser) return;
+    const name = document.getElementById('operatorName').value.trim();
+    const pin = document.getElementById('operatorPin').value.trim();
+    if (!name || !/^[0-9]{8,}$/.test(pin)) {
+      showMessage('operatorMessage', 'Inserisci nome e un PIN composto da almeno 8 cifre.', true);
+      return;
+    }
+    showMessage('operatorMessage', 'Registrazione responsabile...');
+
+    try {
+      const { data: existing } = await db.from('responsabili').select('id');
+      let maxNumber = 0;
+      (existing || []).forEach(function(r) {
+        const match = String(r.id).match(/^RESP-(\d+)$/);
+        if (match) maxNumber = Math.max(maxNumber, Number(match[1]));
+      });
+
+      const newId = 'RESP-' + String(maxNumber + 1).padStart(3, '0');
+      const parts = name.split(/\s+/);
+      const firstName = parts.shift();
+      const surname = parts.join(' ');
+      const salt = generateUuid();
+      const pinHash = await hashPinBrowser(pin, salt);
+
+      const { error } = await db.from('responsabili').insert([{
+        id: newId, nome: firstName, cognome: surname, ruolo: 'UTENTE',
+        stato: 'ATTIVO', pin_hash: pinHash, salt: salt
+      }]);
+      if (error) throw new Error('Errore nella registrazione responsabile.');
+
+      showMessage('operatorMessage', 'Responsabile registrato correttamente!\nID assegnato: ' + newId);
+      document.getElementById('operatorName').value = '';
+      document.getElementById('operatorPin').value = '';
+    } catch (err) {
+      showMessage('operatorMessage', err.message, true);
+    }
+  }
+
+  async function caricaResponsabili() {
+    if (!currentUser) return;
+    showMessage('operatorsMessage', 'Caricamento responsabili...');
+    const { data: operators, error } = await db.from('responsabili').select('*').order('id');
+    if (error) { showMessage('operatorsMessage', 'Errore nel caricamento.', true); return; }
+
+    const container = document.getElementById('operatorsList');
+    container.innerHTML = '';
+    operators.forEach(function(op) {
+      const card = document.createElement('div');
+      card.style.cssText = 'padding:12px; margin-top:10px; border:1px solid #ddd; border-radius:8px;';
+      const info = document.createElement('p');
+      info.textContent = op.id + ' - ' + op.nome + ' ' + op.cognome + ' | ' + op.stato;
+      card.appendChild(info);
+
+      const button = document.createElement('button');
+      if (op.stato.toUpperCase() === 'ATTIVO') {
+        button.textContent = 'DISATTIVA';
+        button.onclick = function() { cambiaStatoResponsabile(op.id, 'INATTIVO'); };
+      } else {
+        button.textContent = 'RIATTIVA';
+        button.onclick = function() { cambiaStatoResponsabile(op.id, 'ATTIVO'); };
+      }
+      card.appendChild(button);
+      container.appendChild(card);
+    });
+    showMessage('operatorsMessage', 'Elenco aggiornato.');
+  }
+
+  async function cambiaStatoResponsabile(id, stato) {
+    const azione = stato === 'INATTIVO' ? 'disattivare' : 'riattivare';
+    if (!confirm('Vuoi davvero ' + azione + ' questo responsabile?')) return;
+    if (stato === 'INATTIVO') {
+      const { count } = await db.from('responsabili').select('*', { count: 'exact', head: true }).eq('stato', 'ATTIVO');
+      if (count <= 1) { showMessage('operatorsMessage', 'Non puoi disattivare l’ultimo responsabile attivo.', true); return; }
+    }
+    await db.from('responsabili').update({ stato: stato }).eq('id', id);
+    showMessage('operatorsMessage', stato === 'ATTIVO' ? 'Responsabile riattivato.' : 'Responsabile disattivato.');
+    caricaResponsabili();
+  }
+
+  async function generaTessere() {
+    if (!currentUser) return;
+    const finestra = window.open('', '_blank');
+    if (!finestra) { showMessage('tessereMessage', 'Consenti l’apertura delle finestre popup.', true); return; }
+
+    finestra.document.write('<p style="font-family:Arial;text-align:center">Preparazione delle tessere...</p>');
+    showMessage('tessereMessage', 'Preparazione delle tessere...');
+
+    const { data: iscritti, error } = await db.from('iscritti').select('*').eq('stato', 'ATTIVO').order('nome');
+    if (error || !iscritti) { finestra.close(); showMessage('tessereMessage', 'Errore nel recupero iscritti.', true); return; }
+
+    const bambini = iscritti.map(function(r) { return { nome: r.nome, cognome: r.cognome, codice: r.qr_code }; });
+    const datiJson = JSON.stringify(bambini).replace(/</g, '\\u003c');
+    const sOpen = '<' + 'script>';
+    const sClose = '</' + 'script>';
+
+    const paginaHtml = '<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<title>Tessere MTB TEBAIDE KIDS</title>' +
+      '<' + 'script src="https://cloudflare.com">' + sClose +
+      '<' + 'script src="https://cloudflare.com">' + sClose +
+      '<style>' +
+      'body{font-family:Arial,sans-serif;margin:20px;color:#222;background:#f2f2f2}' +
+      'h2{text-align:center;color:#c00000}' +
+      '.griglia{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px}' +
+      '.elemento-tessera{text-align:center}' +
+      '.tessera{background:white;border:3px solid #e6b800;border-radius:12px;padding:14px;text-align:center;min-height:310px;box-sizing:border-box}' +
+      '.intestazione{background:#e6b800;color:#c00000;font-weight:bold;font-size:20px;padding:12px;border-radius:7px}' +
+      '.spazio-logo{height:85px;margin:8px auto;display:flex;align-items:center;justify-content:center}' +
+      '.spazio-logo img{max-width:190px;max-height:85px;width:auto;height:auto;object-fit:contain;display:block}' +
+      '.nome{color:#c00000;font-size:19px;font-weight:bold;margin:12px 0}' +
+      '.qr{display:flex;justify-content:center;margin:10px}' +
+      '.dicitura{color:#c00000;font-weight:bold;margin-top:12px}' +
+      '.comandi{margin-top:12px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap}' +
+      'button{background:#c00000;color:white;border:0;padding:11px 14px;border-radius:7px;font-weight:bold;cursor:pointer}' +
+      '#messaggio{text-align:center;margin:15px;font-weight:bold}' +
+      '@media print{body{background:white}.griglia{grid-template-columns:1fr 1fr;gap:18px}.comandi,#messaggio,.titolo-comandi,.box-ricerca{display:none}.tessera{break-inside:avoid}}' +
+      '</style></head><body>' +
+      '<h2>MTB TEBAIDE KIDS</h2>' +
+      '<div class="titolo-comandi" style="text-align:center"><p>Tessere personali dei bambini</p><button onclick="window.print()">STAMPA / SALVA PDF</button></div>' +
+      '<div id="messaggio"></div>' +
+      '<div class="box-ricerca" style="text-align:center;margin:20px 0;"><input type="text" id="ricercaTessera" placeholder="Cerca bambino per nome o cognome..." oninput="filtraTessere()" style="width:90%;max-width:400px;padding:12px;border:1px solid #ccc;border-radius:8px;font-size:16px;"></div>' +
+      '<div class="griglia" id="griglia"></div>' +
+      sOpen +
+      'const bambini = ' + datiJson + ';' +
+      'const griglia = document.getElementById("griglia");' +
+      'function mostraMessaggio(t){document.getElementById("messaggio").textContent=t;}' +
+      'bambini.forEach(function(b, i){' +
+      '  const el = document.createElement("div"); el.className="elemento-tessera"; el.dataset.nominativo=(b.nome+" "+b.cognome).toLowerCase();' +
+      '  const t = document.createElement("div"); t.className="tessera"; t.id="tessera-"+i;' +
+      '  t.innerHTML = \'<div class="intestazione">MTB TEBAIDE KIDS</div><div class="spazio-logo"><img crossorigin="anonymous" src="https://github.io"></div><div class="nome">\'+b.nome+\' \'+b.cognome+\'</div><div class="qr" id="qr-\'+i+\'"></div><div class="dicitura">TESSERA PERSONALE</div>\';' +
+      '  el.appendChild(t);' +
+      '  const cmd = document.createElement("div"); cmd.className="comandi";' +
+      '  const b1 = document.createElement("button"); b1.textContent="SCARICA TESSERA"; b1.onclick=function(){scaricaTessera(i,b);};' +
+      '  const b2 = document.createElement("button"); b2.textContent="CONDIVIDI TESSERA"; b2.onclick=function(){condividiTessera(i,b);};' +
+      '  cmd.appendChild(b1); cmd.appendChild(b2); el.appendChild(cmd); griglia.appendChild(el);' +
+      '  new QRCode(document.getElementById("qr-"+i), {text:b.codice, width:180, height:180, correctLevel:QRCode.CorrectLevel.M});' +
+      '});' +
+      'function creaImmagine(i){return html2canvas(document.getElementById("tessera-"+i),{scale:3,backgroundColor:"#ffffff",useCORS:true}).then(function(c){return new Promise(function(res,rej){c.toBlob(function(b){if(b)res(b);else rej(new Error("Errore immagine"));},"image/png");});});}' +
+      'async function scaricaTessera(i,b){mostraMessaggio("Preparazione tessera...");try{const blob=await creaImmagine(i);const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="Tessera_"+b.nome+"_"+b.cognome+".png";a.click();setTimeout(function(){URL.revokeObjectURL(url);},2000);mostraMessaggio("Tessera scaricata correttamente.");}catch(e){mostraMessaggio("Errore: "+e.message);}}' +
+      'async function condividiTessera(i,b){mostraMessaggio("Preparazione tessera...");try{const blob=await creaImmagine(i);const file=new File([blob],"Tessera_"+b.nome+"_"+b.cognome+".png",{type:"image/png"});if(navigator.canShare&&navigator.canShare({files:[file]})&&navigator.share){await navigator.share({files:[file],title:"Tessera MTB TEBAIDE KIDS",text:"Tessera personale di "+b.nome+" "+b.cognome});mostraMessaggio("Condivisione completata.");}else{const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=file.name;a.click();setTimeout(function(){URL.revokeObjectURL(url);},2000);mostraMessaggio("Tessera scaricata.");}}catch(e){if(e.name!=="AbortError")mostraMessaggio("Errore: "+e.message);}}' +
+      'function filtraTessere(){const r=document.getElementById("ricercaTessera").value.trim().toLowerCase();document.querySelectorAll(".elemento-tessera").forEach(function(el){el.style.display=(el.dataset.nominativo||"").includes(r)?"":"none";});}' +
+      sClose + '</body></html>';
+
+    finestra.document.open();
+    finestra.document.write(paginaHtml);
+    finestra.document.close();
+    showMessage('tessereMessage', 'Tessere pronte.');
+  }
+
+  function startScanner() {
+    if (!currentUser) { showMessage('childMessage', 'Effettua prima l’accesso.', true); return; }
+    if (window.mtbScannerWindow && !window.mtbScannerWindow.closed) { window.mtbScannerWindow.focus(); return; }
+    window.mtbScannerWindow = window.open('https://github.io', '_blank');
+    if (!window.mtbScannerWindow) showMessage('childMessage', 'Impossibile aprire lo scanner. Consenti l’apertura delle finestre.', true);
+  }
+
+  if (!window.mtbQrMessageListenerInstalled) {
+    window.addEventListener('message', function(event) {
+      if (event.origin !== 'https://github.io') return;
+      if (event.source !== window.mtbScannerWindow) return;
+      if (!event.data || event.data.type !== 'MTB_TEBAIDE_QR' || typeof event.data.code !== 'string') return;
+      const qrField = document.getElementById('qrCode');
+      if (!qrField) return;
+      qrField.value = event.data.code;
+      window.mtbScannerWindow = null;
+      verifyChild();
+    });
+    window.mtbQrMessageListenerInstalled = true;
+  }
+</script>
+
+</body>
+</html>
+
 
 
