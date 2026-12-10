@@ -841,7 +841,8 @@ if (!user) {
       card.dataset.nome = (b.nome + ' ' + b.cognome).toLowerCase();
       card.style.cssText = 'background:#fff;border:3px solid #ffd21f;border-radius:14px;padding:16px;text-align:center;';
 
-      const qrUrl = 'https://qrserver.com' + encodeURIComponent(b.qr_code);
+      const qrUrl = 'https://api.' + 'https://qrserver.com' + encodeURIComponent(b.qr_code);
+
 
       card.innerHTML =
         '<div style="background:#ffd21f;color:#d92332;font-weight:900;padding:10px;border-radius:8px;font-size:18px;">MTB TEBAIDE KIDS</div>' +
