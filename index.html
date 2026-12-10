@@ -13,6 +13,8 @@
     <!-- Librerie esterne -->
 <script src="https://unpkg.com/html5-qrcode"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
 
 
 
@@ -835,49 +837,55 @@ if (!user) {
 
     const lista = document.getElementById('listaTessereCard');
 
-    iscritti.forEach(function(b) {
+    iscritti.forEach(function(b, idx) {
       const card = document.createElement('div');
       card.className = 'card-tessera-item';
       card.dataset.nome = (b.nome + ' ' + b.cognome).toLowerCase();
       card.style.cssText = 'background:#fff;border:3px solid #ffd21f;border-radius:14px;padding:16px;text-align:center;';
 
-      const qrUrl = 'https://api.' + 'https://qrserver.com' + encodeURIComponent(b.qr_code);
-
+      const qrBoxId = 'qr-canvas-' + idx;
 
       card.innerHTML =
         '<div style="background:#ffd21f;color:#d92332;font-weight:900;padding:10px;border-radius:8px;font-size:18px;">MTB TEBAIDE KIDS</div>' +
         '<img src="logo.mtb.tebaide.kids.png" style="width:90px;height:90px;object-fit:contain;margin:10px auto;display:block;">' +
         '<div style="color:#d92332;font-size:19px;font-weight:bold;margin:8px 0;">' + b.nome + ' ' + b.cognome + '</div>' +
-        '<img crossorigin="anonymous" src="' + qrUrl + '" style="width:180px;height:180px;margin:8px auto;display:block;">' +
+        '<div id="' + qrBoxId + '" style="display:flex;justify-content:center;margin:12px auto;"></div>' +
         '<div style="color:#d92332;font-weight:bold;font-size:13px;margin-top:6px;">TESSERA PERSONALE (' + b.id + ')</div>';
 
       const btnCondividi = document.createElement('button');
       btnCondividi.textContent = 'CONDIVIDI / SCARICA QR';
       btnCondividi.style.marginTop = '12px';
-      btnCondividi.onclick = async function() {
-        try {
-          const resp = await fetch(qrUrl);
-          const blob = await resp.blob();
+      btnCondividi.onclick = function() {
+        const canvas = document.querySelector('#' + qrBoxId + ' canvas');
+        if (!canvas) { alert('QR non ancora pronto.'); return; }
+        canvas.toBlob(async function(blob) {
           const file = new File([blob], 'QR_' + b.nome + '_' + b.cognome + '.png', { type: 'image/png' });
           if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
-            await navigator.share({
-              files: [file],
-              title: 'Tessera MTB TEBAIDE KIDS',
-              text: 'Tessera personale di ' + b.nome + ' ' + b.cognome
-            });
+            try {
+              await navigator.share({
+                files: [file],
+                title: 'Tessera MTB TEBAIDE KIDS',
+                text: 'Tessera personale di ' + b.nome + ' ' + b.cognome
+              });
+            } catch (e) {}
           } else {
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
             a.download = 'QR_' + b.nome + '_' + b.cognome + '.png';
             a.click();
           }
-        } catch (e) {
-          alert('Impossibile scaricare il QR: ' + e.message);
-        }
+        }, 'image/png');
       };
 
       card.appendChild(btnCondividi);
       lista.appendChild(card);
+
+      new QRCode(document.getElementById(qrBoxId), {
+        text: b.qr_code,
+        width: 180,
+        height: 180,
+        correctLevel: QRCode.CorrectLevel.M
+      });
     });
 
     document.getElementById('cercaTesseraInput').oninput = function() {
@@ -889,6 +897,7 @@ if (!user) {
 
     showMessage('tessereMessage', 'Tessere caricate (' + iscritti.length + ').');
   }
+
 
 
   function startScanner() {
