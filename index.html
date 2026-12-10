@@ -808,52 +808,87 @@ if (!user) {
 
   async function generaTessere() {
     if (!currentUser) return;
-    const finestra = window.open('', '_blank');
-    if (!finestra) { showMessage('tessereMessage', 'Consenti l’apertura delle finestre popup.', true); return; }
+    showMessage('tessereMessage', 'Caricamento tessere in corso...');
 
-    finestra.document.write('<p style="font-family:Arial;text-align:center">Preparazione delle tessere...</p>');
-    showMessage('tessereMessage', 'Preparazione delle tessere...');
+    const { data: iscritti, error } = await db
+      .from('iscritti')
+      .select('*')
+      .eq('stato', 'ATTIVO')
+      .order('nome', { ascending: true });
 
-    const { data: iscritti, error } = await db.from('iscritti').select('*').eq('stato', 'ATTIVO').order('nome');
-    if (error || !iscritti) { finestra.close(); showMessage('tessereMessage', 'Errore nel recupero iscritti.', true); return; }
+    if (error || !iscritti || iscritti.length === 0) {
+      showMessage('tessereMessage', 'Nessun iscritto attivo trovato.', true);
+      return;
+    }
 
-    const doc = finestra.document;
-    doc.open();
-    doc.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">');
-    doc.write('<title>Tessere MTB TEBAIDE KIDS</title>');
-    doc.write('<style>body{font-family:Arial,sans-serif;margin:20px;color:#222;background:#f2f2f2}h2{text-align:center;color:#c00000}.griglia{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px}.elemento-tessera{text-align:center}.tessera{background:white;border:3px solid #e6b800;border-radius:12px;padding:14px;text-align:center;min-height:310px;box-sizing:border-box}.intestazione{background:#e6b800;color:#c00000;font-weight:bold;font-size:20px;padding:12px;border-radius:7px}.spazio-logo{height:85px;margin:8px auto;display:flex;align-items:center;justify-content:center}.spazio-logo img{max-width:190px;max-height:85px;object-fit:contain}.nome{color:#c00000;font-size:19px;font-weight:bold;margin:12px 0}.qr{display:flex;justify-content:center;margin:10px}.dicitura{color:#c00000;font-weight:bold;margin-top:12px}.comandi{margin-top:12px;display:flex;gap:8px;justify-content:center}button{background:#c00000;color:white;border:0;padding:11px 14px;border-radius:7px;font-weight:bold;cursor:pointer}@media print{body{background:white}.griglia{grid-template-columns:1fr 1fr}.comandi,.titolo-comandi,.box-ricerca{display:none}.tessera{break-inside:avoid}}</style>');
-    doc.write('</head><body><h2>MTB TEBAIDE KIDS</h2>');
-    doc.write('<div class="titolo-comandi" style="text-align:center"><p>Tessere personali dei bambini</p><button onclick="window.print()">STAMPA / SALVA PDF</button></div>');
-    doc.write('<div class="box-ricerca" style="text-align:center;margin:20px 0;"><input type="text" id="ricercaTessera" placeholder="Cerca bambino..." style="width:90%;max-width:400px;padding:12px;border:1px solid #ccc;border-radius:8px;font-size:16px;"></div>');
-    doc.write('<div class="griglia" id="griglia"></div></body></html>');
-    doc.close();
+    let box = document.getElementById('boxTessereInline');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'boxTessereInline';
+      box.style.marginTop = '16px';
+      document.getElementById('tessereMessage').parentNode.appendChild(box);
+    }
 
-    const s1 = doc.createElement('script');
-    s1.src = 'https://cloudflare.com';
-    s1.onload = function() {
-      const griglia = doc.getElementById('griglia');
-      iscritti.forEach(function(b, i) {
-        const el = doc.createElement('div');
-        el.className = 'elemento-tessera';
-        el.dataset.nominativo = (b.nome + ' ' + b.cognome).toLowerCase();
-        const t = doc.createElement('div');
-        t.className = 'tessera';
-      t.innerHTML = '<div class="intestazione">MTB TEBAIDE KIDS</div><div class="spazio-logo"><img src="logo.mtb.tebaide.kids.png"></div><div class="nome">' + b.nome + ' ' + b.cognome + '</div><div class="qr" id="qr-' + i + '"></div><div class="dicitura">TESSERA PERSONALE</div>';
+    box.innerHTML =
+      '<input id="cercaTesseraInput" placeholder="Cerca bambino per nome o cognome..." style="margin-bottom:12px;">' +
+      '<div id="listaTessereCard" style="display:grid;gap:16px;"></div>';
 
-        el.appendChild(t);
-        griglia.appendChild(el);
-        new finestra.QRCode(doc.getElementById('qr-' + i), { text: b.qr_code, width: 180, height: 180 });
-      });
-      doc.getElementById('ricercaTessera').oninput = function() {
-        const r = this.value.trim().toLowerCase();
-        doc.querySelectorAll('.elemento-tessera').forEach(function(el) {
-          el.style.display = (el.dataset.nominativo || '').includes(r) ? '' : 'none';
-        });
+    const lista = document.getElementById('listaTessereCard');
+
+    iscritti.forEach(function(b) {
+      const card = document.createElement('div');
+      card.className = 'card-tessera-item';
+      card.dataset.nome = (b.nome + ' ' + b.cognome).toLowerCase();
+      card.style.cssText = 'background:#fff;border:3px solid #ffd21f;border-radius:14px;padding:16px;text-align:center;';
+
+      const qrUrl = 'https://qrserver.com' + encodeURIComponent(b.qr_code);
+
+      card.innerHTML =
+        '<div style="background:#ffd21f;color:#d92332;font-weight:900;padding:10px;border-radius:8px;font-size:18px;">MTB TEBAIDE KIDS</div>' +
+        '<img src="logo.mtb.tebaide.kids.png" style="width:90px;height:90px;object-fit:contain;margin:10px auto;display:block;">' +
+        '<div style="color:#d92332;font-size:19px;font-weight:bold;margin:8px 0;">' + b.nome + ' ' + b.cognome + '</div>' +
+        '<img crossorigin="anonymous" src="' + qrUrl + '" style="width:180px;height:180px;margin:8px auto;display:block;">' +
+        '<div style="color:#d92332;font-weight:bold;font-size:13px;margin-top:6px;">TESSERA PERSONALE (' + b.id + ')</div>';
+
+      const btnCondividi = document.createElement('button');
+      btnCondividi.textContent = 'CONDIVIDI / SCARICA QR';
+      btnCondividi.style.marginTop = '12px';
+      btnCondividi.onclick = async function() {
+        try {
+          const resp = await fetch(qrUrl);
+          const blob = await resp.blob();
+          const file = new File([blob], 'QR_' + b.nome + '_' + b.cognome + '.png', { type: 'image/png' });
+          if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+            await navigator.share({
+              files: [file],
+              title: 'Tessera MTB TEBAIDE KIDS',
+              text: 'Tessera personale di ' + b.nome + ' ' + b.cognome
+            });
+          } else {
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'QR_' + b.nome + '_' + b.cognome + '.png';
+            a.click();
+          }
+        } catch (e) {
+          alert('Impossibile scaricare il QR: ' + e.message);
+        }
       };
+
+      card.appendChild(btnCondividi);
+      lista.appendChild(card);
+    });
+
+    document.getElementById('cercaTesseraInput').oninput = function() {
+      const q = this.value.trim().toLowerCase();
+      document.querySelectorAll('.card-tessera-item').forEach(function(el) {
+        el.style.display = el.dataset.nome.includes(q) ? '' : 'none';
+      });
     };
-    doc.head.appendChild(s1);
-    showMessage('tessereMessage', 'Tessere pronte.');
+
+    showMessage('tessereMessage', 'Tessere caricate (' + iscritti.length + ').');
   }
+
 
   function startScanner() {
     if (!currentUser) { showMessage('childMessage', 'Effettua prima l’accesso.', true); return; }
