@@ -269,7 +269,7 @@
     </div>
 
     <div class="card">
-      <h3>📷 Verifica tessera bambino</h3>
+      <h3>📷 Verifica tessera Iscritto</h3>
       <input id="qrCode" placeholder="Inserisci o scansiona il codice QR">
       <button onclick="verifyChild()">VERIFICA TESSERA</button>
       <button class="secondary" onclick="startScanner()">SCANSIONA QR CODE</button>
@@ -280,8 +280,8 @@
 
     <div class="card">
       <h3>➕ Nuovo iscritto</h3>
-      <input id="childName" placeholder="Nome bambino">
-      <input id="childSurname" placeholder="Cognome bambino">
+      <input id="childName" placeholder="Nome Iscritto">
+      <input id="childSurname" placeholder="Cognome Iscritto">
       <label>Data di nascita</label>
       <input id="birthDate" type="date">
       <input id="parentPhone" placeholder="Telefono genitore">
@@ -298,10 +298,10 @@
     </div>
 
     <div class="card">
-      <h3>📁 Scheda bambino</h3>
+      <h3>📁 Scheda Iscritto</h3>
       <p>Cerca un iscritto per consultare la sua situazione.</p>
       <input id="profileSearch" placeholder="Cerca per nome o cognome">
-      <button onclick="cercaBambiniScheda()">CERCA BAMBINO</button>
+      <button onclick="cercaIscrittiScheda()">CERCA Iscritto</button>
       <div id="profileSearchResults"></div>
       <div id="profileDetails"></div>
       <div id="profileMessage"></div>
@@ -309,7 +309,7 @@
 
     <div class="card">
       <h3>🔄 Ricarica abbonamento</h3>
-      <input id="rechargeCode" placeholder="Codice tessera o ID bambino">
+      <input id="rechargeCode" placeholder="Codice tessera o ID Iscritto">
       <button onclick="rechargeChild()">RICARICA 10 INGRESSI</button>
       <div id="rechargeMessage"></div>
     </div>
@@ -330,7 +330,7 @@
     </div>
 
     <div class="card">
-      <h3>🎫 Tessere bambini</h3>
+      <h3>🎫 Tessere Iscritti</h3>
       <p>Genera le tessere personali con QR code.</p>
       <button onclick="generaTessere()">GENERA TESSERE QR</button>
       <div id="tessereMessage"></div>
@@ -505,10 +505,10 @@ if (!user) {
       }
       const subInfo = await getActiveSubscription(child.id);
       if (!subInfo) {
-        showMessage('childMessage', 'Bambino: ' + child.nome + ' ' + child.cognome + '\nAbbonamento esaurito. Effettua una ricarica.', true);
+        showMessage('childMessage', 'Iscritto: ' + child.nome + ' ' + child.cognome + '\nAbbonamento esaurito. Effettua una ricarica.', true);
         return;
       }
-      showMessage('childMessage', 'Bambino: ' + child.nome + ' ' + child.cognome + '\nIngressi residui: ' + subInfo.totalRemaining);
+      showMessage('childMessage', 'Iscritto: ' + child.nome + ' ' + child.cognome + '\nIngressi residui: ' + subInfo.totalRemaining);
       if (subInfo.totalRemaining > 0) document.getElementById('entryButton').classList.remove('hidden');
     } catch (err) {
       showMessage('childMessage', err.message, true);
@@ -579,7 +579,7 @@ if (!user) {
         acquistati: 10, utilizzati: 0, residui: 10, stato: 'ATTIVO'
       }]);
 
-      showMessage('newChildMessage', 'Iscritto registrato!\nID bambino: ' + childId + '\nCodice QR: ' + qrCode);
+      showMessage('newChildMessage', 'Iscritto registrato!\nID Iscritto: ' + childId + '\nCodice QR: ' + qrCode);
       document.getElementById('childName').value = '';
       document.getElementById('childSurname').value = '';
       document.getElementById('birthDate').value = '';
@@ -636,7 +636,7 @@ if (!user) {
     else { showMessage('childrenMessage', stato === 'ATTIVO' ? 'Iscrizione riattivata.' : 'Iscrizione disattivata.'); caricaIscritti(); }
   }
 
-  async function cercaBambiniScheda() {
+  async function cercaIscrittiScheda() {
     if (!currentUser) return;
     const ricerca = document.getElementById('profileSearch').value.trim().toLowerCase();
     const risultati = document.getElementById('profileSearchResults');
@@ -648,19 +648,19 @@ if (!user) {
     const { data: children, error } = await db.from('iscritti').select('*').order('nome');
     if (error) { showMessage('profileMessage', 'Errore nella ricerca.', true); return; }
     const filtrati = (children || []).filter(function(c) { return (c.nome + ' ' + c.cognome).toLowerCase().includes(ricerca); });
-    if (filtrati.length === 0) { risultati.textContent = 'Nessun bambino trovato.'; showMessage('profileMessage', ''); return; }
+    if (filtrati.length === 0) { risultati.textContent = 'Nessun Iscritto trovato.'; showMessage('profileMessage', ''); return; }
 
     filtrati.forEach(function(child) {
       const button = document.createElement('button');
       button.textContent = child.nome + ' ' + child.cognome + ' (' + child.id + ')';
-      button.onclick = function() { caricaSchedaBambino(child.id); };
+      button.onclick = function() { caricaSchedaIscritto(child.id); };
       risultati.appendChild(button);
     });
-    showMessage('profileMessage', 'Seleziona un bambino.');
+    showMessage('profileMessage', 'Seleziona un Iscritto.');
   }
 
-  async function caricaSchedaBambino(childId) {
-    showMessage('profileMessage', 'Caricamento scheda bambino...');
+  async function caricaSchedaIscritto(childId) {
+    showMessage('profileMessage', 'Caricamento scheda Iscritto...');
     const dettagli = document.getElementById('profileDetails');
     dettagli.innerHTML = '';
     try {
@@ -838,8 +838,8 @@ if (!user) {
     page.innerHTML =
       '<div class="card">' +
         '<button class="secondary" onclick="chiudiPaginaTessere()">⬅ INDIETRO</button>' +
-        '<h3 style="margin-top:16px;">🎫 Tessere personali bambini (' + iscritti.length + ')</h3>' +
-        '<input id="cercaTesseraInput" placeholder="Cerca bambino per nome o cognome...">' +
+        '<h3 style="margin-top:16px;">🎫 Tessere personali Iscritti (' + iscritti.length + ')</h3>' +
+        '<input id="cercaTesseraInput" placeholder="Cerca Iscritto per nome o cognome...">' +
       '</div>' +
       '<div id="listaTessereCard" style="display:grid;gap:16px;"></div>' +
       '<div class="card" style="margin-top:18px;">' +
@@ -902,7 +902,7 @@ if (!user) {
           ctx.drawImage(logoImg, (c.width - w) / 2, 130 + (maxH - h) / 2, w, h);
         }
 
-        // Nome e cognome bambino
+        // Nome e cognome Iscritto
         ctx.fillStyle = '#d92332';
         ctx.font = 'bold 36px Arial, sans-serif';
         ctx.fillText((b.nome + ' ' + b.cognome).toUpperCase(), c.width / 2, 355);
