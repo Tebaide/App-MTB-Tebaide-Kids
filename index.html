@@ -824,17 +824,27 @@ if (!user) {
       return;
     }
 
-    let box = document.getElementById('boxTessereInline');
-    if (!box) {
-      box = document.createElement('div');
-      box.id = 'boxTessereInline';
-      box.style.marginTop = '16px';
-      document.getElementById('tessereMessage').parentNode.appendChild(box);
-    }
+    showMessage('tessereMessage', '');
+    document.getElementById('appSection').classList.add('hidden');
 
-    box.innerHTML =
-      '<input id="cercaTesseraInput" placeholder="Cerca bambino per nome o cognome..." style="margin-bottom:12px;">' +
-      '<div id="listaTessereCard" style="display:grid;gap:16px;"></div>';
+    let page = document.getElementById('tessereFullPage');
+    if (!page) {
+      page = document.createElement('section');
+      page.id = 'tessereFullPage';
+      document.querySelector('.container').appendChild(page);
+    }
+    page.classList.remove('hidden');
+
+    page.innerHTML =
+      '<div class="card">' +
+        '<button class="secondary" onclick="chiudiPaginaTessere()">⬅ INDIETRO</button>' +
+        '<h3 style="margin-top:16px;">🎫 Tessere personali bambini (' + iscritti.length + ')</h3>' +
+        '<input id="cercaTesseraInput" placeholder="Cerca bambino per nome o cognome...">' +
+      '</div>' +
+      '<div id="listaTessereCard" style="display:grid;gap:16px;"></div>' +
+      '<div class="card" style="margin-top:18px;">' +
+        '<button class="secondary" onclick="chiudiPaginaTessere()">⬅ INDIETRO</button>' +
+      '</div>';
 
     const lista = document.getElementById('listaTessereCard');
 
@@ -842,20 +852,20 @@ if (!user) {
       const card = document.createElement('div');
       card.className = 'card-tessera-item';
       card.dataset.nome = (b.nome + ' ' + b.cognome).toLowerCase();
-      card.style.cssText = 'background:#fff;border:3px solid #ffd21f;border-radius:14px;padding:16px;text-align:center;';
+      card.style.cssText = 'background:#fff;border:3px solid #ffd21f;border-radius:14px;padding:18px;text-align:center;box-shadow:0 4px 12px rgba(0,0,0,0.06);';
 
       const qrBoxId = 'qr-canvas-' + idx;
 
       card.innerHTML =
         '<div style="background:#ffd21f;color:#d92332;font-weight:900;padding:10px;border-radius:8px;font-size:18px;">MTB TEBAIDE KIDS</div>' +
-        '<img src="logo.mtb.tebaide.kids.png" style="width:90px;height:90px;object-fit:contain;margin:10px auto;display:block;">' +
-        '<div style="color:#d92332;font-size:19px;font-weight:bold;margin:8px 0;">' + b.nome + ' ' + b.cognome + '</div>' +
+        '<img src="logo.mtb.tebaide.kids.png" style="width:95px;height:95px;object-fit:contain;margin:10px auto;display:block;">' +
+        '<div style="color:#d92332;font-size:20px;font-weight:bold;margin:8px 0;">' + b.nome + ' ' + b.cognome + '</div>' +
         '<div id="' + qrBoxId + '" style="display:flex;justify-content:center;margin:12px auto;"></div>' +
         '<div style="color:#d92332;font-weight:bold;font-size:13px;margin-top:6px;">TESSERA PERSONALE (' + b.id + ')</div>';
 
       const btnCondividi = document.createElement('button');
       btnCondividi.textContent = 'CONDIVIDI / SCARICA QR';
-      btnCondividi.style.marginTop = '12px';
+      btnCondividi.style.marginTop = '14px';
       btnCondividi.onclick = function() {
         const canvas = document.querySelector('#' + qrBoxId + ' canvas');
         if (!canvas) { alert('QR non ancora pronto.'); return; }
@@ -896,9 +906,15 @@ if (!user) {
       });
     };
 
-    showMessage('tessereMessage', 'Tessere caricate (' + iscritti.length + ').');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  function chiudiPaginaTessere() {
+    const page = document.getElementById('tessereFullPage');
+    if (page) page.classList.add('hidden');
+    document.getElementById('appSection').classList.remove('hidden');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 
 
   function startScanner() {
