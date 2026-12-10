@@ -901,25 +901,47 @@ if (!user) {
 
 
   function startScanner() {
-    if (!currentUser) { showMessage('childMessage', 'Effettua prima l’accesso.', true); return; }
-    if (window.mtbScannerWindow && !window.mtbScannerWindow.closed) { window.mtbScannerWindow.focus(); return; }
-    window.mtbScannerWindow = window.open('https://github.io', '_blank');
-    if (!window.mtbScannerWindow) showMessage('childMessage', 'Impossibile aprire lo scanner. Consenti l’apertura delle finestre.', true);
-  }
+    if (!currentUser) {
+      showMessage('childMessage', 'Effettua prima l’accesso.', true);
+      return;
+    }
 
-  if (!window.mtbQrMessageListenerInstalled) {
-    window.addEventListener('message', function(event) {
-      if (event.origin !== 'https://github.io') return;
-      if (event.source !== window.mtbScannerWindow) return;
-      if (!event.data || event.data.type !== 'MTB_TEBAIDE_QR' || typeof event.data.code !== 'string') return;
-      const qrField = document.getElementById('qrCode');
-      if (!qrField) return;
-      qrField.value = event.data.code;
-      window.mtbScannerWindow = null;
-      verifyChild();
+    if (scanner) {
+      scanner.stop().then(function() {
+        scanner.clear();
+        scanner = null;
+        showMessage('childMessage', 'Fotocamera chiusa.');
+      }).catch(function() {
+        scanner = null;
+      });
+      return;
+    }
+
+    showMessage('childMessage', 'Avvio fotocamera in corso...');
+    scanner = new Html5Qrcode('reader');
+
+    scanner.start(
+      { facingMode: 'environment' },
+      { fps: 10, qrbox: { width: 220, height: 220 } },
+      function(decodedText) {
+        document.getElementById('qrCode').value = decodedText;
+        scanner.stop().then(function() {
+          scanner.clear();
+          scanner = null;
+        }).catch(function() {
+          scanner = null;
+        });
+        verifyChild();
+      },
+      function(errorMessage) {
+        // Scansione continua in corso
+      }
+    ).catch(function(err) {
+      scanner = null;
+      showMessage('childMessage', 'Impossibile avviare la fotocamera: consenti i permessi nel browser.', true);
     });
-    window.mtbQrMessageListenerInstalled = true;
   }
 </script>
 </body>
 </html>
+
