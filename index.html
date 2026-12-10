@@ -855,22 +855,69 @@ if (!user) {
       card.style.cssText = 'background:#fff;border:3px solid #ffd21f;border-radius:14px;padding:18px;text-align:center;box-shadow:0 4px 12px rgba(0,0,0,0.06);';
 
       const qrBoxId = 'qr-canvas-' + idx;
+      const logoId = 'logo-tessera-' + idx;
 
       card.innerHTML =
         '<div style="background:#ffd21f;color:#d92332;font-weight:900;padding:10px;border-radius:8px;font-size:18px;">MTB TEBAIDE KIDS</div>' +
-        '<img src="logo.mtb.tebaide.kids.png" style="width:95px;height:95px;object-fit:contain;margin:10px auto;display:block;">' +
+        '<img id="' + logoId + '" src="logo.mtb.tebaide.kids.png" style="width:95px;height:95px;object-fit:contain;margin:10px auto;display:block;">' +
         '<div style="color:#d92332;font-size:20px;font-weight:bold;margin:8px 0;">' + b.nome + ' ' + b.cognome + '</div>' +
         '<div id="' + qrBoxId + '" style="display:flex;justify-content:center;margin:12px auto;"></div>' +
         '<div style="color:#d92332;font-weight:bold;font-size:13px;margin-top:6px;">TESSERA PERSONALE (' + b.id + ')</div>';
 
       const btnCondividi = document.createElement('button');
-      btnCondividi.textContent = 'CONDIVIDI / SCARICA QR';
+      btnCondividi.textContent = 'CONDIVIDI / SCARICA TESSERA';
       btnCondividi.style.marginTop = '14px';
       btnCondividi.onclick = function() {
-        const canvas = document.querySelector('#' + qrBoxId + ' canvas');
-        if (!canvas) { alert('QR non ancora pronto.'); return; }
-        canvas.toBlob(async function(blob) {
-          const file = new File([blob], 'QR_' + b.nome + '_' + b.cognome + '.png', { type: 'image/png' });
+        const qrCanvas = document.querySelector('#' + qrBoxId + ' canvas');
+        const logoImg = document.getElementById(logoId);
+        if (!qrCanvas) { alert('QR non ancora pronto.'); return; }
+
+        // Crea l'immagine completa della tessera (600x860 px)
+        const c = document.createElement('canvas');
+        c.width = 600;
+        c.height = 860;
+        const ctx = c.getContext('2d');
+
+        // Sfondo bianco + bordo giallo arrotondato
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.strokeStyle = '#ffd21f';
+        ctx.lineWidth = 14;
+        ctx.strokeRect(14, 14, c.width - 28, c.height - 28);
+
+        // Intestazione gialla
+        ctx.fillStyle = '#ffd21f';
+        ctx.fillRect(36, 36, c.width - 72, 76);
+        ctx.fillStyle = '#d92332';
+        ctx.font = '900 32px Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('MTB TEBAIDE KIDS', c.width / 2, 85);
+
+        // Disegna il logo se caricato
+        if (logoImg && logoImg.complete && logoImg.naturalWidth > 0) {
+          const maxW = 190, maxH = 170;
+          const ratio = Math.min(maxW / logoImg.naturalWidth, maxH / logoImg.naturalHeight);
+          const w = logoImg.naturalWidth * ratio;
+          const h = logoImg.naturalHeight * ratio;
+          ctx.drawImage(logoImg, (c.width - w) / 2, 130 + (maxH - h) / 2, w, h);
+        }
+
+        // Nome e cognome bambino
+        ctx.fillStyle = '#d92332';
+        ctx.font = 'bold 36px Arial, sans-serif';
+        ctx.fillText((b.nome + ' ' + b.cognome).toUpperCase(), c.width / 2, 355);
+
+        // Codice QR al centro
+        ctx.drawImage(qrCanvas, (c.width - 340) / 2, 395, 340, 340);
+
+        // Dicitura finale
+        ctx.fillStyle = '#d92332';
+        ctx.font = 'bold 24px Arial, sans-serif';
+        ctx.fillText('TESSERA PERSONALE (' + b.id + ')', c.width / 2, 795);
+
+        c.toBlob(async function(blob) {
+          const fileName = 'Tessera_' + b.nome + '_' + b.cognome + '.png';
+          const file = new File([blob], fileName, { type: 'image/png' });
           if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
             try {
               await navigator.share({
@@ -882,7 +929,7 @@ if (!user) {
           } else {
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
-            a.download = 'QR_' + b.nome + '_' + b.cognome + '.png';
+            a.download = fileName;
             a.click();
           }
         }, 'image/png');
@@ -908,6 +955,7 @@ if (!user) {
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
+
 
   function chiudiPaginaTessere() {
     const page = document.getElementById('tessereFullPage');
